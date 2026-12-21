@@ -1,0 +1,97 @@
+name: Build
+
+on:
+  push:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Server tests
+        run: python3 -m unittest discover -s server/tests -v
+
+  decky:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: decky-plugin/pnpm-lock.yaml
+      - name: Install dependencies
+        working-directory: decky-plugin
+        run: pnpm install
+      - name: Build frontend
+        working-directory: decky-plugin
+        run: pnpm run build
+      - name: Type check
+        working-directory: decky-plugin
+        run: npx tsc -p tsconfig.json --noEmit
+      - name: Backend tests
+        working-directory: decky-plugin
+        run: python3 -m unittest discover -s tests -v
+      - name: Package Decky plugin
+        run: |
+          mkdir -p /tmp/decky/ScreenTime
+          cp decky-plugin/LICENSE decky-plugin/README.md decky-plugin/main.py \
+             decky-plugin/package.json decky-plugin/plugin.json /tmp/decky/ScreenTime/
+          cp -r decky-plugin/dist /tmp/decky/ScreenTime/
+          cd /tmp/decky
+          zip -qr "$GITHUB_WORKSPACE/ScreenTime-decky.zip" ScreenTime
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ScreenTime-decky
+          path: ScreenTime-decky.zip
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - name: Install SDK packages
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Unit tests
+        working-directory: android
+        run: ./gradlew testDebugUnitTest
+      - name: Build release APK
+        working-directory: android
+        run: ./gradlew assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UniversalScreenTime-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
+
+  release-assets:
+    if: github.event_name == 'release'
+    needs: [server, decky, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Upload release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh release upload "$TAG" \
+            artifacts/ScreenTime-decky/ScreenTime-decky.zip \
+            artifacts/UniversalScreenTime-apk/app-release.apk \
+            --repo "$GITHUB_REPOSITORY" --clobber

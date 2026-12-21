@@ -1,0 +1,11 @@
+# Build artifacts / local files
+node_modules/
+dist/
+*.zip
+*.apk
+__pycache__/
+*.pyc
+.gradle/
+build/
+local.properties
+.DS_Store

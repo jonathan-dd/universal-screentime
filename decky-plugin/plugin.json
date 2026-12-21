@@ -1,0 +1,12 @@
+{
+  "name": "ScreenTime",
+  "author": "Jonathan Dechow",
+  "version": "3.0.0",
+  "main": "main.py",
+  "flags": ["root"],
+  "api_version": 1,
+  "publish": {
+    "tags": ["utility", "screen-time"],
+    "description": "Geräteübergreifendes Bildschirmzeit-Limit: gemeinsame Sessions, Pausen und Tageslimit mit Android-App über einen lokalen Server."
+  }
+}
