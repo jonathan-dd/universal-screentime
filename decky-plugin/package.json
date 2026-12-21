@@ -10,7 +10,8 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/jonathan-dd/screentime-decky-plugin.git"
+    "url": "git+https://github.com/jonathan-dd/universal-screentime.git",
+    "directory": "decky-plugin"
   },
   "keywords": [
     "decky",
