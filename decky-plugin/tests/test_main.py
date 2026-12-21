@@ -358,6 +358,7 @@ class PluginTests(unittest.TestCase):
         plugin, clock = new_plugin()
         engine = server.Engine(now_fn=clock.now)
         plugin.client = FakeServerClient(engine, clock)
+        plugin.settings["token"] = "tok"
         self.assertTrue(self.run_async(plugin.set_settings({"daily_limit_min": 300})))
         self.assertEqual(plugin.mirror.settings["daily_limit_min"], 300)
         self.assertEqual(engine.settings["daily_limit_min"], 300)
@@ -371,6 +372,7 @@ class PluginTests(unittest.TestCase):
         client = FakeServerClient(engine, clock)
         client.fail = True
         plugin.client = client
+        plugin.settings["token"] = "tok"
         self.assertFalse(self.run_async(plugin.set_settings({"session_min": 30})))
         self.assertIn("nicht erreichbar", plugin._server_error)
 
@@ -381,6 +383,7 @@ class PluginTests(unittest.TestCase):
         engine = server.Engine(now_fn=clock.now)
         client = FakeServerClient(engine, clock)
         plugin.client = client
+        plugin.settings["token"] = "tok"
         plugin.detector = FakeDetector("570060")
 
         async def scenario():
@@ -409,6 +412,7 @@ class PluginTests(unittest.TestCase):
         engine.settings.update({"session_min": 5, "break_min": 5})
         client = FakeServerClient(engine, clock)
         plugin.client = client
+        plugin.settings["token"] = "tok"
         plugin.detector = FakeDetector("570060")
         suspends = []
 
@@ -444,6 +448,7 @@ class PluginTests(unittest.TestCase):
         engine.settings.update({"session_min": 5, "break_min": 5})
         client = FakeServerClient(engine, clock)
         plugin.client = client
+        plugin.settings["token"] = "tok"
         plugin.detector = FakeDetector("570060")
         plugin._emit_toast = lambda title, body: asyncio.sleep(0)
         plugin._suspend_once = lambda: asyncio.sleep(0)
@@ -478,11 +483,31 @@ class PluginTests(unittest.TestCase):
 
         self.run_async(scenario())
 
-    def test_warn_setting_reset_and_limits(self):
-        plugin, _ = new_plugin()
-        plugin.mirror.settings.update({"session_min": 5, "warn_sec": 300})
-        # Effective warning is capped to half the session in the mirror logic.
-        self.assertGreater(plugin.mirror.session_remaining(1_800_000_000.0), 0.0)
+    def test_without_token_no_server_calls_and_clean_state(self):
+        if server is None:
+            self.skipTest("server module not available")
+        plugin, clock = new_plugin()
+        engine = server.Engine(now_fn=clock.now)
+        client = FakeServerClient(engine, clock)
+        plugin.client = client
+        plugin.detector = FakeDetector("570060")
+
+        async def scenario():
+            for _ in range(3):
+                clock.advance(1.0)
+                await plugin._tick_once()
+                await asyncio.sleep(0)
+                await asyncio.sleep(0)
+            await asyncio.sleep(0)
+            self.assertEqual(client.ticks, [])
+            state = await plugin.get_state()
+            self.assertFalse(state["token_set"])
+            self.assertEqual(state["server_error"], "")
+            self.assertFalse(state["server_connected"])
+            self.assertFalse(await plugin.set_settings({"session_min": 30}))
+            self.assertEqual(plugin.mirror.settings["session_min"], 20)
+
+        self.run_async(scenario())
 
 
 if __name__ == "__main__":

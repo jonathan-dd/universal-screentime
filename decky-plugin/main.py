@@ -755,6 +755,8 @@ class Plugin:
 
     # ---- server sync ----
     async def _report_tick(self) -> None:
+        if not self.settings.get("token") or not self.settings.get("server_url"):
+            return
         seq = self._next_seq
         active = min(self._pending_active_s, MAX_PENDING_ACTIVE_S)
         self._report_inflight = True
@@ -855,6 +857,7 @@ class Plugin:
 
         # Report active time / heartbeat.
         if (not self._report_inflight
+                and self.settings.get("token")
                 and (now_wall - self._last_report_wall) >= REPORT_INTERVAL_S):
             self._last_report_wall = now_wall
             self._report_task = asyncio.create_task(self._report_tick())
@@ -927,7 +930,8 @@ class Plugin:
                 state = "playing"
         pin_status = self.pin.status() if self.pin is not None else {
             "pin_set": False, "unlocked": False, "lockout_remaining_s": 0.0}
-        connected = (self._last_contact_wall > 0
+        token_set = bool(self.settings.get("token"))
+        connected = (token_set and self._last_contact_wall > 0
                      and (now - self._last_contact_wall) < 10.0
                      and not self._server_error)
         return {
@@ -950,9 +954,9 @@ class Plugin:
             "suspend_in_flight": self._suspend_in_flight,
             "suspend_error": self._last_suspend_error,
             "server_url": self.settings.get("server_url", DEFAULT_SERVER_URL),
-            "token_set": bool(self.settings.get("token")),
+            "token_set": token_set,
             "server_connected": connected,
-            "server_error": self._server_error,
+            "server_error": self._server_error if token_set else "",
         }
 
     async def set_settings(self, patch: Any) -> bool:
@@ -963,6 +967,9 @@ class Plugin:
         allowed = {key: value for key, value in patch.items() if key in LIMIT_RANGES}
         if not allowed:
             return True
+        if not self.settings.get("token"):
+            self._server_error = "Token fehlt"
+            return False
         clean = sanitize_limits(allowed, base=self.mirror.settings)
         try:
             snap = await self.client.set_settings(

@@ -1,6 +1,6 @@
 {
   "name": "screentime-decky-plugin",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "Universal ScreenTime: server-coordinated screen time limits across Steam Deck (Decky) and Android.",
   "type": "module",
   "scripts": {

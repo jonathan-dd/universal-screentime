@@ -130,11 +130,18 @@ const ScreenTimePanel = () => {
             }
             setState({ ...state, ...patch });
             const ok = await setSettings(patch);
+            const isLocked = state.pin_set && !state.unlocked;
             if (ok) {
                 setMessage("");
                 setOkMessage("Gespeichert");
+            } else if (isLocked) {
+                setMessage("PIN erforderlich.");
+                setOkMessage("");
+            } else if (!state.token_set) {
+                setMessage("Erst Server-URL und Token eintragen.");
+                setOkMessage("");
             } else {
-                setMessage("Nicht gespeichert – Pin oder Server prüfen.");
+                setMessage("Nicht gespeichert – Server nicht erreichbar?");
                 setOkMessage("");
             }
             void refresh();
@@ -217,7 +224,9 @@ const ScreenTimePanel = () => {
                     <div style={state.server_connected ? okStyle : messageStyle}>
                         {state.server_connected
                             ? `Server verbunden (${state.server_url})`
-                            : `Server nicht erreichbar${state.server_error ? `: ${state.server_error}` : ""}`}
+                            : !state.token_set
+                                ? "Server nicht eingerichtet – Token unten eintragen."
+                                : `Server nicht erreichbar${state.server_error ? `: ${state.server_error}` : ""}`}
                     </div>
                 </PanelSectionRow>
                 {state.suspend_error ? (
@@ -227,30 +236,14 @@ const ScreenTimePanel = () => {
                 ) : null}
             </PanelSection>
 
-            <PanelSection title="Server">
-                <PanelSectionRow>
-                    <TextField
-                        label="Server-URL"
-                        value={serverUrl ?? state.server_url}
-                        onChange={(event) => setServerUrl(event.target.value)}
-                    />
-                </PanelSectionRow>
-                <PanelSectionRow>
-                    <TextField
-                        label="Token (leer lassen = unverändert)"
-                        bIsPassword
-                        value={tokenInput}
-                        onChange={(event) => setTokenInput(event.target.value)}
-                    />
-                </PanelSectionRow>
-                <PanelSectionRow>
-                    <ButtonItem layout="below" disabled={locked} onClick={() => void saveServer()}>
-                        Server speichern
-                    </ButtonItem>
-                </PanelSectionRow>
-            </PanelSection>
-
             <PanelSection title="Einstellungen (geteilt)">
+                {locked ? (
+                    <PanelSectionRow>
+                        <div style={messageStyle}>
+                            PIN-Schutz aktiv – Einstellungen und Server sind gesperrt. Unten mit PIN entsperren.
+                        </div>
+                    </PanelSectionRow>
+                ) : null}
                 <PanelSectionRow>
                     <ToggleField
                         label="Plugin aktiv"
@@ -449,6 +442,36 @@ const ScreenTimePanel = () => {
                         <div style={messageStyle}>{message}</div>
                     </PanelSectionRow>
                 ) : null}
+            </PanelSection>
+
+            <PanelSection title="Server">
+                {locked ? (
+                    <PanelSectionRow>
+                        <div style={messageStyle}>
+                            PIN-Schutz aktiv – im Abschnitt PIN entsperren.
+                        </div>
+                    </PanelSectionRow>
+                ) : null}
+                <PanelSectionRow>
+                    <TextField
+                        label="Server-URL"
+                        value={serverUrl ?? state.server_url}
+                        onChange={(event) => setServerUrl(event.target.value)}
+                    />
+                </PanelSectionRow>
+                <PanelSectionRow>
+                    <TextField
+                        label="Token (leer lassen = unverändert)"
+                        bIsPassword
+                        value={tokenInput}
+                        onChange={(event) => setTokenInput(event.target.value)}
+                    />
+                </PanelSectionRow>
+                <PanelSectionRow>
+                    <ButtonItem layout="below" disabled={locked} onClick={() => void saveServer()}>
+                        Server speichern
+                    </ButtonItem>
+                </PanelSectionRow>
             </PanelSection>
         </div>
     );
