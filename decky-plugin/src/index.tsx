@@ -220,12 +220,19 @@ const ScreenTimePanel = () => {
                         </div>
                     </PanelSectionRow>
                 ) : null}
+                {locked ? (
+                    <PanelSectionRow>
+                        <div style={messageStyle}>
+                            PIN-Schutz aktiv – Einstellungen und Server sind ausgeblendet.
+                        </div>
+                    </PanelSectionRow>
+                ) : null}
                 <PanelSectionRow>
                     <div style={state.server_connected ? okStyle : messageStyle}>
                         {state.server_connected
                             ? `Server verbunden (${state.server_url})`
                             : !state.token_set
-                                ? "Server nicht eingerichtet – Token unten eintragen."
+                                ? "Server nicht eingerichtet – Token fehlt."
                                 : `Server nicht erreichbar${state.server_error ? `: ${state.server_error}` : ""}`}
                     </div>
                 </PanelSectionRow>
@@ -236,14 +243,8 @@ const ScreenTimePanel = () => {
                 ) : null}
             </PanelSection>
 
+            {!locked ? (
             <PanelSection title="Einstellungen (geteilt)">
-                {locked ? (
-                    <PanelSectionRow>
-                        <div style={messageStyle}>
-                            PIN-Schutz aktiv – Einstellungen und Server sind gesperrt. Unten mit PIN entsperren.
-                        </div>
-                    </PanelSectionRow>
-                ) : null}
                 <PanelSectionRow>
                     <ToggleField
                         label="Plugin aktiv"
@@ -311,6 +312,7 @@ const ScreenTimePanel = () => {
                     </PanelSectionRow>
                 ) : null}
             </PanelSection>
+            ) : null}
 
             <PanelSection title="PIN-Schutz">
                 {!state.pin_set ? (
@@ -444,14 +446,8 @@ const ScreenTimePanel = () => {
                 ) : null}
             </PanelSection>
 
+            {!locked ? (
             <PanelSection title="Server">
-                {locked ? (
-                    <PanelSectionRow>
-                        <div style={messageStyle}>
-                            PIN-Schutz aktiv – im Abschnitt PIN entsperren.
-                        </div>
-                    </PanelSectionRow>
-                ) : null}
                 <PanelSectionRow>
                     <TextField
                         label="Server-URL"
@@ -473,6 +469,7 @@ const ScreenTimePanel = () => {
                     </ButtonItem>
                 </PanelSectionRow>
             </PanelSection>
+            ) : null}
         </div>
     );
 };
