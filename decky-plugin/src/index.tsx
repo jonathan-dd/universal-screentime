@@ -18,6 +18,8 @@ import { FaHourglassHalf } from "react-icons/fa";
 
 import {
     changePin,
+    checkUpdate,
+    downloadUpdate,
     getState,
     lock,
     removePin,
@@ -27,7 +29,24 @@ import {
     setupPin,
     unlock,
 } from "./api";
-import type { PluginState, SettingPatch, ToastMessage } from "./types";
+import type { PluginState, SettingPatch, ToastMessage, UpdateInfo } from "./types";
+
+interface DeckyBackendBridge {
+    call(route: string, ...args: unknown[]): Promise<unknown>;
+}
+
+declare global {
+    interface Window {
+        DeckyBackend?: DeckyBackendBridge;
+        DeckyPluginLoader?: { importPlugin(name: string): Promise<unknown> };
+    }
+}
+
+function getDeckyBackend(): DeckyBackendBridge | null {
+    const current = window as Window & { opener?: Window | null };
+    const opener = current.opener ?? null;
+    return current.DeckyBackend ?? opener?.DeckyBackend ?? null;
+}
 
 function formatMinutes(seconds: number): string {
     const total = Math.max(0, Math.round(seconds / 60));
@@ -95,6 +114,10 @@ const ScreenTimePanel = () => {
     const [newPin, setNewPin] = useState("");
     const [message, setMessage] = useState("");
     const [okMessage, setOkMessage] = useState("");
+    const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+    const [updateBusy, setUpdateBusy] = useState(false);
+    const [updateMessage, setUpdateMessage] = useState("");
+    const [updateError, setUpdateError] = useState("");
 
     const refresh = useCallback(async () => {
         try {
@@ -122,6 +145,63 @@ const ScreenTimePanel = () => {
             window.clearInterval(timer);
         };
     }, [visible, refresh]);
+
+    useEffect(() => {
+        if (!visible) {
+            return;
+        }
+        let cancelled = false;
+        void (async () => {
+            try {
+                const info = await checkUpdate(false);
+                if (!cancelled) {
+                    setUpdateInfo(info);
+                }
+            } catch {
+                // Update check is best-effort; keep the panel usable offline.
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [visible]);
+
+    const installUpdate = useCallback(async () => {
+        if (!updateInfo || updateBusy) {
+            return;
+        }
+        setUpdateBusy(true);
+        setUpdateError("");
+        setUpdateMessage("Lade Update …");
+        try {
+            const downloaded = await downloadUpdate(updateInfo.latest);
+            if (!downloaded.ok || !downloaded.path || !downloaded.sha256) {
+                setUpdateError(downloaded.error || "Download fehlgeschlagen.");
+                setUpdateMessage("");
+                return;
+            }
+            const backend = getDeckyBackend();
+            if (!backend) {
+                setUpdateError("Decky-Loader-Schnittstelle nicht gefunden – ZIP bitte manuell installieren.");
+                setUpdateMessage("");
+                return;
+            }
+            setUpdateMessage("Decky-Dialog bestätigen – danach lädt das Plugin neu.");
+            await backend.call(
+                "utilities/install_plugin",
+                "file://" + downloaded.path,
+                "ScreenTime",
+                downloaded.version || updateInfo.latest,
+                downloaded.sha256,
+                2,
+            );
+        } catch (error) {
+            setUpdateError(String(error));
+            setUpdateMessage("");
+        } finally {
+            setUpdateBusy(false);
+        }
+    }, [updateInfo, updateBusy]);
 
     const applySetting = useCallback(
         async (patch: SettingPatch) => {
@@ -242,6 +322,31 @@ const ScreenTimePanel = () => {
                     </PanelSectionRow>
                 ) : null}
             </PanelSection>
+
+            {!locked && updateInfo && updateInfo.available ? (
+                <PanelSection title="Update">
+                    <PanelSectionRow>
+                        <div style={subStyle}>
+                            Version v{updateInfo.latest} verfügbar (installiert: v{updateInfo.current}).
+                        </div>
+                    </PanelSectionRow>
+                    <PanelSectionRow>
+                        <ButtonItem layout="below" disabled={updateBusy} onClick={() => void installUpdate()}>
+                            {updateBusy ? "Update läuft …" : "Update installieren"}
+                        </ButtonItem>
+                    </PanelSectionRow>
+                    {updateMessage ? (
+                        <PanelSectionRow>
+                            <div style={okStyle}>{updateMessage}</div>
+                        </PanelSectionRow>
+                    ) : null}
+                    {updateError ? (
+                        <PanelSectionRow>
+                            <div style={messageStyle}>{updateError}</div>
+                        </PanelSectionRow>
+                    ) : null}
+                </PanelSection>
+            ) : null}
 
             {!locked ? (
             <PanelSection title="Einstellungen (geteilt)">

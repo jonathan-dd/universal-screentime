@@ -76,6 +76,10 @@ Einrichtung im QAM-Panel **ScreenTime**:
 2. Status zeigt „Server verbunden"; die Slider (Tageslimit, Session, Pause, Vorwarnung) bearbeiten die geteilten Server-Limits.
 3. Fertig. Das Gerät zählt nur, während ein Steam-Spiel läuft (Erkennung über `/proc`, unabhängig von der Steam-UI); Nicht-Steam-Programme, Desktop und Store zählen nicht.
 
+**Auto-Update**: Beim Öffnen des QAM-Panels prüft das Plugin die neueste GitHub-Release. Ist eine neuere Version verfügbar, erscheint oben der Abschnitt **Update** mit „Update installieren“. Das Backend lädt die ZIP aus der Release, prüft Version/Inhalt und SHA-256; installiert wird über den Decky-Loader-Installer (Bestätigungsdialog, danach Neuladen des Plugins). Schlägt der Check fehl (offline), bleibt das Panel normal nutzbar.
+
+**Releases & Obtainium**: Alle Releases unter https://github.com/jonathan-dd/universal-screentime/releases mit den Assets `UniversalScreenTime.apk` und `ScreenTime-decky.zip`. In Obtainium die Repo-URL `https://github.com/jonathan-dd/universal-screentime` eintragen (APK-Filter `.apk`); neue Releases werden dort als App-Update erkannt.
+
 Verhalten: Bei einer geteilten Pause wird die Deck nach Toast + 4 s suspendiert, wenn ein Spiel läuft (oder beim Pausenbeginn lief); startet man während der Pause ein Spiel, wird sofort suspendiert. Bei erreichtem Tageslimit bleibt die Deck bis Mitternacht gesperrt (Suspend bei jedem Aufwecken). Kein RTC-Wakealarm.
 
 ## Tests

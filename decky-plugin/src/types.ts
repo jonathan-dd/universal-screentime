@@ -36,3 +36,23 @@ export interface ToastMessage {
     title?: string;
     body?: string;
 }
+
+export interface UpdateInfo {
+    current: string;
+    latest: string;
+    available: boolean;
+    notes: string;
+    published_at: string;
+    asset_url: string;
+    asset_size: number;
+    error: string;
+}
+
+export interface UpdateDownload {
+    ok: boolean;
+    path?: string;
+    sha256?: string;
+    version?: string;
+    size?: number;
+    error?: string;
+}

@@ -2,9 +2,9 @@ name: Build
 
 on:
   push:
+    branches: [main]
+    tags: ['v*']
   workflow_dispatch:
-  release:
-    types: [published]
 
 jobs:
   server:
@@ -14,7 +14,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          git clone --depth 1 --branch main \
+          git clone --depth 1 --branch "${GITHUB_REF_NAME}" \
             "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
       - uses: actions/setup-python@v5
         with:
@@ -29,7 +29,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          git clone --depth 1 --branch main \
+          git clone --depth 1 --branch "${GITHUB_REF_NAME}" \
             "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
       - uses: pnpm/action-setup@v4
         with:
@@ -71,7 +71,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          git clone --depth 1 --branch main \
+          git clone --depth 1 --branch "${GITHUB_REF_NAME}" \
             "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
       - uses: actions/setup-java@v4
         with:
@@ -95,7 +95,7 @@ jobs:
           path: android/app/build/outputs/apk/release/app-release.apk
 
   release-assets:
-    if: github.event_name == 'release'
+    if: startsWith(github.ref, 'refs/tags/v')
     needs: [server, decky, android]
     runs-on: ubuntu-latest
     permissions:
@@ -104,12 +104,15 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
-      - name: Upload release assets
+      - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ github.ref_name }}
         run: |
-          gh release upload "$TAG" \
-            artifacts/ScreenTime-decky/ScreenTime-decky.zip \
-            artifacts/UniversalScreenTime-apk/app-release.apk \
+          cp artifacts/UniversalScreenTime-apk/app-release.apk UniversalScreenTime.apk
+          cp artifacts/ScreenTime-decky/ScreenTime-decky.zip ScreenTime-decky.zip
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "Universal ScreenTime $TAG" --generate-notes
+          gh release upload "$TAG" UniversalScreenTime.apk ScreenTime-decky.zip \
             --repo "$GITHUB_REPOSITORY" --clobber

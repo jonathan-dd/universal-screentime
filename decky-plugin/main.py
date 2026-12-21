@@ -30,6 +30,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+import zipfile
 from typing import Any, Dict, List, Optional
 
 import decky
@@ -45,6 +46,14 @@ PERSIST_INTERVAL_S = 5.0
 SYSTEMCTL_TIMEOUT_S = 60.0  # awake time only (loop clock is monotonic)
 
 SYSTEMCTL = shutil.which("systemctl") or "/usr/bin/systemctl"
+
+UPDATE_REPO = "jonathan-dd/universal-screentime"
+UPDATE_ASSET_NAME = "ScreenTime-decky.zip"
+UPDATE_CHECK_URL = "https://api.github.com/repos/%s/releases/latest" % UPDATE_REPO
+UPDATE_CHECK_TTL_S = 60.0
+UPDATE_HTTP_TIMEOUT_S = 8.0
+UPDATE_DOWNLOAD_TIMEOUT_S = 60.0
+_VERSION_RE = re.compile(r"^\s*[vV]?(\d+)\.(\d+)\.(\d+)")
 
 DEFAULT_SERVER_URL = "http://192.168.2.194:8787"
 DEFAULT_LOCAL_SETTINGS: Dict[str, Any] = {
@@ -154,6 +163,88 @@ def read_json(path: str) -> Any:
             return json.load(handle)
     except (OSError, ValueError):
         return None
+
+
+# --------------------------------------------------------------------------
+# Self-update helpers (GitHub releases + Decky Loader installer)
+# --------------------------------------------------------------------------
+
+def parse_version(text: Any) -> Optional[tuple]:
+    match = _VERSION_RE.match(str(text or ""))
+    if not match:
+        return None
+    return tuple(int(part) for part in match.groups())
+
+
+def is_newer_version(latest: Any, current: Any) -> bool:
+    latest_v = parse_version(latest)
+    current_v = parse_version(current)
+    if latest_v is None or current_v is None:
+        return False
+    return latest_v > current_v
+
+
+def http_get_bytes(url: str, timeout: float = UPDATE_HTTP_TIMEOUT_S) -> bytes:
+    request = urllib.request.Request(url, headers={
+        "User-Agent": "UniversalScreenTime-Decky",
+        "Accept": "application/vnd.github+json, application/json",
+    })
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return response.read()
+
+
+def download_file(url: str, destination: str,
+                  timeout: float = UPDATE_DOWNLOAD_TIMEOUT_S) -> str:
+    request = urllib.request.Request(url, headers={
+        "User-Agent": "UniversalScreenTime-Decky",
+        "Accept": "application/octet-stream",
+    })
+    digest = hashlib.sha256()
+    with urllib.request.urlopen(request, timeout=timeout) as response, \
+            open(destination, "wb") as handle:
+        while True:
+            chunk = response.read(65536)
+            if not chunk:
+                break
+            digest.update(chunk)
+            handle.write(chunk)
+    return digest.hexdigest()
+
+
+def inspect_update_zip(path: str, expected_version: Optional[str] = None) -> Dict[str, Any]:
+    result: Dict[str, Any] = {"ok": False, "version": "", "error": ""}
+    try:
+        with zipfile.ZipFile(path) as archive:
+            names = archive.namelist()
+            for name in names:
+                normalized = name.replace("\\", "/")
+                if normalized.startswith("/") or ".." in normalized.split("/"):
+                    result["error"] = "ZIP enthält ungültige Pfade"
+                    return result
+            plugin_jsons = [n for n in names
+                            if n.count("/") == 1 and n.endswith("/plugin.json")]
+            if len(plugin_jsons) != 1:
+                result["error"] = "ZIP enthält kein gültiges Plugin"
+                return result
+            plugin_json = json.loads(archive.read(plugin_jsons[0]).decode("utf-8"))
+            if not isinstance(plugin_json, dict) or plugin_json.get("name") != "ScreenTime":
+                result["error"] = "ZIP ist nicht für ScreenTime"
+                return result
+            folder = plugin_jsons[0].rsplit("/", 1)[0]
+            if (folder + "/main.py") not in names:
+                result["error"] = "ZIP enthält kein main.py"
+                return result
+            version = str(plugin_json.get("version", ""))
+            if expected_version and version != expected_version:
+                result["error"] = "ZIP-Version %s passt nicht zu %s" % (
+                    version or "?", expected_version)
+                return result
+            result["ok"] = True
+            result["version"] = version
+            return result
+    except (OSError, zipfile.BadZipFile, ValueError, KeyError) as exc:
+        result["error"] = "ZIP unlesbar (%s)" % str(exc)[:80]
+        return result
 
 
 # --------------------------------------------------------------------------
@@ -589,6 +680,9 @@ class Plugin:
         self._break_was_gaming: bool = False
         self._session_warned: bool = False
         self._daily_warned: bool = False
+        self._plugin_version: str = self._read_plugin_version()
+        self._update_cache: Optional[Dict[str, Any]] = None
+        self._update_cache_at: float = 0.0
 
     # ---- paths ----
     @staticmethod
@@ -617,6 +711,16 @@ class Plugin:
 
     def _pin_path(self) -> str:
         return os.path.join(self._settings_dir(), "pin.json")
+
+    def _plugin_dir(self) -> str:
+        configured = getattr(decky, "DECKY_PLUGIN_DIR", "")
+        return configured or os.path.dirname(os.path.abspath(__file__))
+
+    def _read_plugin_version(self) -> str:
+        data = read_json(os.path.join(self._plugin_dir(), "plugin.json"))
+        if isinstance(data, dict) and data.get("version"):
+            return str(data["version"])
+        return "0.0.0"
 
     # ---- persistence ----
     def _load_settings(self) -> None:
@@ -878,6 +982,7 @@ class Plugin:
         self._load_settings()
         self._load_state()
         self.pin = PinManager(self._pin_path(), now_fn=self._now)
+        self._plugin_version = self._read_plugin_version()
         self._suspend_in_flight = False
         self._suspend_task = None
         self._report_task = None
@@ -912,6 +1017,111 @@ class Plugin:
 
     async def _uninstall(self) -> None:
         decky.logger.info("ScreenTime v3 uninstalled.")
+
+    # ---- self-update ----
+    def _check_update_sync(self) -> Dict[str, Any]:
+        result: Dict[str, Any] = {
+            "current": self._plugin_version, "latest": "", "available": False,
+            "notes": "", "published_at": "", "asset_url": "", "asset_size": 0,
+            "error": "",
+        }
+        try:
+            raw = http_get_bytes(UPDATE_CHECK_URL)
+            release = json.loads(raw.decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            result["error"] = "GitHub antwortet mit HTTP %s" % exc.code
+            return result
+        except (urllib.error.URLError, OSError, ValueError):
+            result["error"] = "GitHub nicht erreichbar"
+            return result
+        if not isinstance(release, dict):
+            result["error"] = "Ungültige GitHub-Antwort"
+            return result
+        latest = str(release.get("tag_name") or "").lstrip("vV")
+        result["latest"] = latest
+        result["notes"] = str(release.get("body") or "")[:4000]
+        result["published_at"] = str(release.get("published_at") or "")
+        if not latest or parse_version(latest) is None:
+            result["error"] = "Release ohne gültigen Versions-Tag"
+            return result
+        assets = release.get("assets")
+        asset = None
+        if isinstance(assets, list):
+            asset = next((a for a in assets if isinstance(a, dict)
+                          and a.get("name") == UPDATE_ASSET_NAME), None)
+        if asset is not None:
+            result["asset_url"] = str(asset.get("browser_download_url") or "")
+            try:
+                result["asset_size"] = int(asset.get("size") or 0)
+            except (TypeError, ValueError):
+                result["asset_size"] = 0
+        result["available"] = is_newer_version(latest, self._plugin_version)
+        if result["available"] and not result["asset_url"]:
+            result["available"] = False
+            result["error"] = "Release enthält keine %s" % UPDATE_ASSET_NAME
+        return result
+
+    async def check_update(self, force: Any = False) -> Dict[str, Any]:
+        now = self._now()
+        if (not force and self._update_cache is not None
+                and (now - self._update_cache_at) < UPDATE_CHECK_TTL_S):
+            return dict(self._update_cache)
+        result = await asyncio.to_thread(self._check_update_sync)
+        self._update_cache = result
+        self._update_cache_at = now
+        return dict(result)
+
+    async def download_update(self, version: Any = "") -> Dict[str, Any]:
+        if self.pin is not None and not self.pin.can_change():
+            return {"ok": False, "error": "PIN erforderlich"}
+        info = await self.check_update(False)
+        wanted = str(version or "")
+        if info.get("error") or not info.get("available") or (
+                wanted and info.get("latest") != wanted):
+            info = await self.check_update(True)
+        if info.get("error"):
+            return {"ok": False, "error": info["error"]}
+        if not info.get("available"):
+            return {"ok": False, "error": "Kein Update verfügbar"}
+        latest = str(info.get("latest") or "")
+        url = str(info.get("asset_url") or "")
+        expected_prefix = "https://github.com/%s/releases/download/" % UPDATE_REPO
+        if not url.startswith(expected_prefix):
+            return {"ok": False, "error": "Unerwartete Download-URL"}
+        safe_version = re.sub(r"[^0-9A-Za-z._-]", "_", latest)
+        update_dir = self._ensure_dir(os.path.join(self._runtime_dir(), "update"))
+        destination = os.path.join(update_dir, "ScreenTime-%s.zip" % safe_version)
+        temp = destination + ".part"
+        try:
+            sha = await asyncio.to_thread(download_file, url, temp)
+        except Exception as exc:  # noqa: BLE001
+            try:
+                os.remove(temp)
+            except OSError:
+                pass
+            return {"ok": False, "error": "Download fehlgeschlagen (%s)" % str(exc)[:100]}
+        check = inspect_update_zip(temp, expected_version=latest)
+        if not check["ok"]:
+            try:
+                os.remove(temp)
+            except OSError:
+                pass
+            return {"ok": False, "error": check["error"]}
+        try:
+            os.replace(temp, destination)
+            for entry in os.listdir(update_dir):
+                if entry.endswith(".zip") and entry != os.path.basename(destination):
+                    try:
+                        os.remove(os.path.join(update_dir, entry))
+                    except OSError:
+                        pass
+        except OSError as exc:
+            return {"ok": False, "error": "Update konnte nicht gespeichert werden (%s)" % str(exc)[:80]}
+        return {
+            "ok": True, "path": destination, "sha256": sha,
+            "version": check["version"], "size": os.path.getsize(destination),
+            "error": "",
+        }
 
     # ---- IPC ----
     async def get_state(self) -> Dict[str, Any]:

@@ -6,13 +6,16 @@ stays compatible with the deployed server.
 """
 
 import asyncio
+import hashlib
 import importlib.util
+import json
 import logging
 import os
 import sys
 import tempfile
 import types
 import unittest
+import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO = os.path.dirname(ROOT)
@@ -26,6 +29,7 @@ class FakeDecky(types.ModuleType):
         self.DECKY_PLUGIN_SETTINGS_DIR = tempfile.mkdtemp(prefix="st-settings-")
         self.DECKY_PLUGIN_RUNTIME_DIR = tempfile.mkdtemp(prefix="st-runtime-")
         self.DECKY_HOME = tempfile.mkdtemp(prefix="st-home-")
+        self.DECKY_PLUGIN_DIR = ROOT
 
     async def emit(self, event, *args):
         self.events.append((event, args))
@@ -508,6 +512,120 @@ class PluginTests(unittest.TestCase):
             self.assertEqual(plugin.mirror.settings["session_min"], 20)
 
         self.run_async(scenario())
+
+
+def make_plugin_zip(path, version, name="ScreenTime"):
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("%s/plugin.json" % name, json.dumps({
+            "name": "ScreenTime", "version": version, "main": "main.py"}))
+        archive.writestr("%s/main.py" % name, "# test\n")
+        archive.writestr("%s/dist/index.js" % name, "export default 1;\n")
+    with open(path, "rb") as handle:
+        return hashlib.sha256(handle.read()).hexdigest()
+
+
+class UpdateTests(unittest.TestCase):
+    def setUp(self):
+        self._orig_http = main.http_get_bytes
+        self._orig_download = main.download_file
+        self.old_settings_dir = fake_decky.DECKY_PLUGIN_SETTINGS_DIR
+        self.old_runtime_dir = fake_decky.DECKY_PLUGIN_RUNTIME_DIR
+
+    def tearDown(self):
+        main.http_get_bytes = self._orig_http
+        main.download_file = self._orig_download
+        fake_decky.DECKY_PLUGIN_SETTINGS_DIR = self.old_settings_dir
+        fake_decky.DECKY_PLUGIN_RUNTIME_DIR = self.old_runtime_dir
+
+    def release_json(self, tag, asset_name="ScreenTime-decky.zip"):
+        asset_url = ("https://github.com/jonathan-dd/universal-screentime/"
+                     "releases/download/%s/%s" % (tag, asset_name))
+        return json.dumps({
+            "tag_name": tag, "body": "notes", "published_at": "2026-12-21T00:00:00Z",
+            "assets": [{"name": asset_name, "browser_download_url": asset_url,
+                        "size": 1234}],
+        }).encode("utf-8")
+
+    def test_version_compare(self):
+        self.assertEqual(main.parse_version("v3.1.0"), (3, 1, 0))
+        self.assertTrue(main.is_newer_version("v3.1.0", "3.0.2"))
+        self.assertFalse(main.is_newer_version("v3.0.2", "3.0.2"))
+        self.assertFalse(main.is_newer_version("v3.0.1", "3.0.2"))
+        self.assertFalse(main.is_newer_version("kaputt", "3.0.2"))
+
+    def test_check_update_reports_newer_release(self):
+        plugin, _ = new_plugin()
+        main.http_get_bytes = lambda url, timeout=8.0: self.release_json("v9.9.9")
+        info = asyncio.run(plugin.check_update(True))
+        self.assertTrue(info["available"])
+        self.assertEqual(info["latest"], "9.9.9")
+        self.assertEqual(info["current"], plugin._plugin_version)
+        self.assertTrue(info["asset_url"].endswith("/ScreenTime-decky.zip"))
+        self.assertEqual(info["error"], "")
+
+    def test_check_update_ignores_current_and_handles_errors(self):
+        plugin, _ = new_plugin()
+        main.http_get_bytes = lambda url, timeout=8.0: self.release_json(
+            "v" + plugin._plugin_version)
+        info = asyncio.run(plugin.check_update(True))
+        self.assertFalse(info["available"])
+        self.assertEqual(info["error"], "")
+
+        def fail(url, timeout=8.0):
+            raise OSError("offline")
+
+        main.http_get_bytes = fail
+        info = asyncio.run(plugin.check_update(True))
+        self.assertFalse(info["available"])
+        self.assertIn("nicht erreichbar", info["error"])
+
+    def test_download_update_saves_verified_zip(self):
+        plugin, _ = new_plugin()
+        target_version = "9.9.9"
+        main.http_get_bytes = lambda url, timeout=8.0: self.release_json(
+            "v" + target_version)
+
+        def fake_download(url, destination, timeout=60.0):
+            return make_plugin_zip(destination, target_version)
+
+        main.download_file = fake_download
+        result = asyncio.run(plugin.download_update(target_version))
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["version"], target_version)
+        self.assertEqual(len(result["sha256"]), 64)
+        self.assertTrue(os.path.exists(result["path"]))
+        self.assertTrue(result["path"].endswith("ScreenTime-9.9.9.zip"))
+        self.assertEqual(result["error"], "")
+
+    def test_download_update_rejects_wrong_zip_version(self):
+        plugin, _ = new_plugin()
+        main.http_get_bytes = lambda url, timeout=8.0: self.release_json("v9.9.9")
+        main.download_file = lambda url, destination, timeout=60.0: make_plugin_zip(
+            destination, "9.9.8")
+        result = asyncio.run(plugin.download_update("9.9.9"))
+        self.assertFalse(result["ok"])
+        self.assertIn("passt nicht", result["error"])
+        self.assertFalse(os.path.exists(result["path"] if "path" in result else ""))
+
+    def test_download_update_requires_pin_unlock(self):
+        plugin, _ = new_plugin()
+        asyncio.run(plugin.setup_pin("1234"))
+        asyncio.run(plugin.lock())
+        result = asyncio.run(plugin.download_update("9.9.9"))
+        self.assertFalse(result["ok"])
+        self.assertIn("PIN", result["error"])
+
+    def test_download_update_rejects_foreign_url(self):
+        plugin, _ = new_plugin()
+        payload = json.dumps({
+            "tag_name": "v9.9.9", "assets": [{
+                "name": "ScreenTime-decky.zip",
+                "browser_download_url": "https://evil.example/ScreenTime-decky.zip"}],
+        }).encode("utf-8")
+        main.http_get_bytes = lambda url, timeout=8.0: payload
+        result = asyncio.run(plugin.download_update("9.9.9"))
+        self.assertFalse(result["ok"])
+        self.assertIn("Download-URL", result["error"])
 
 
 if __name__ == "__main__":

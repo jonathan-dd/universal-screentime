@@ -20,6 +20,12 @@ Decky-Client für den Universal-ScreenTime-Server: zählt Spielzeit nur während
 1. QAM → **ScreenTime** → Server-URL (`http://192.168.2.194:8787`) und Token eintragen → **Server speichern**.
 2. Status zeigt „Server verbunden". Slider für Tageslimit/Session/Pause/Vorwarnung gelten für alle Geräte.
 
+## Auto-Update
+
+Beim Öffnen des Panels fragt das Backend die neueste Release von `jonathan-dd/universal-screentime` ab (60 s gecacht). Ist die Version neuer als `plugin.json`, erscheint der Abschnitt **Update**; „Update installieren" lädt die Release-ZIP, prüft `plugin.json`/Version/SHA-256 und übergibt sie per `utilities/install_plugin` an den Decky-Loader. Der Loader zeigt seinen Bestätigungsdialog, installiert und lädt das Plugin neu. Bei aktivem PIN-Schutz ist der Update-Abschnitt ausgeblendet.
+
+Releases enthalten `ScreenTime-decky.zip` und `UniversalScreenTime.apk`; ein Tag `vX.Y.Z` auf `main` baut und veröffentlicht beides automatisch (GitHub Actions).
+
 ## Bauen
 
 ```sh
