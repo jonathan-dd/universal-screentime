@@ -15,9 +15,11 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.util.Log;
+import android.widget.Toast;
 
 import org.json.JSONObject;
 
@@ -36,9 +38,7 @@ public class GuardService extends Service {
     private static final String TAG = "ScreenTimeGuard";
     public static final String DEVICE = "pixel";
     private static final String CHAN_STATUS = "screentime_status";
-    private static final String CHAN_ALERT = "screentime_alert";
     private static final int NOTIF_ID = 1001;
-    private static final int ALERT_ID = 1002;
     private static final long LOOP_MS = 500;
     private static final long REPORT_MS = 2000;
     private static final double MAX_PENDING_S = 7200.0;
@@ -63,8 +63,12 @@ public class GuardService extends Service {
     private String lastNotifLine = "";
     private String statusLine = "";
     private String serverError = "";
-    private boolean warnedSession = false;
+    private boolean toastHalfDone = false;
+    private boolean toastQuarterDone = false;
+    private boolean toastMinuteDone = false;
+    private boolean toastTenDone = false;
     private boolean warnedDaily = false;
+    private Handler mainHandler;
 
     private long lastUsageScanEnd = 0;
     private boolean firstUsageScan = true;
@@ -87,6 +91,7 @@ public class GuardService extends Service {
         super.onCreate();
         prefs = getSharedPreferences("screentime", Context.MODE_PRIVATE);
         overlay = new OverlayController(this);
+        mainHandler = new Handler(Looper.getMainLooper());
         createChannels();
         sessionId = UUID.randomUUID().toString().replace("-", "");
         netExec = Executors.newSingleThreadExecutor();
@@ -202,24 +207,57 @@ public class GuardService extends Service {
             overlay.hide();
         }
 
-        // Warnings (only while a listed app is in use).
+        // Warnings as toasts (only shown while a listed app is in use).
         if (!"normal".equals(state)) {
-            warnedSession = false;
+            toastHalfDone = false;
+            toastQuarterDone = false;
+            toastMinuteDone = false;
+            toastTenDone = false;
             warnedDaily = false;
         } else {
-            if (sessionRem > warnSec + 0.5) {
-                warnedSession = false;
+            double sessionTotal = Math.max(1.0, sessionMin * 60.0);
+            double halfMark = sessionTotal * 0.5;
+            double quarterMark = sessionTotal * 0.25;
+            if (sessionRem > halfMark + 0.5) {
+                toastHalfDone = false;
+                toastQuarterDone = false;
+                toastMinuteDone = false;
+                toastTenDone = false;
             }
             if (dailyRem > warnSec + 0.5) {
                 warnedDaily = false;
             }
-            if (listed && !warnedSession && sessionRem <= warnSec && sessionRem > 0) {
-                warnedSession = true;
-                postAlert("Pause in Kürze", "Noch " + Util.formatClock(sessionRem) + " bis zur Pause.");
+            String toastText = null;
+            boolean crossed = false;
+            if (!toastHalfDone && sessionRem <= halfMark && sessionRem > 0) {
+                toastHalfDone = true;
+                crossed = true;
+                toastText = "Hälfte der Session vorbei – noch "
+                        + Util.formatClock(sessionRem) + " bis zur Pause.";
+            }
+            if (!toastQuarterDone && sessionRem <= quarterMark && sessionRem > 0) {
+                toastQuarterDone = true;
+                crossed = true;
+                toastText = "Letztes Viertel – noch "
+                        + Util.formatClock(sessionRem) + " bis zur Pause.";
+            }
+            if (!toastMinuteDone && sessionRem <= warnSec && sessionRem > 0) {
+                toastMinuteDone = true;
+                crossed = true;
+                toastText = "Pause in Kürze – noch " + Util.formatClock(sessionRem);
+            }
+            if (!toastTenDone && sessionRem <= 10 && sessionRem > 0) {
+                toastTenDone = true;
+                crossed = true;
+                toastText = "Pause in 10 Sekunden.";
+            }
+            if (listed && crossed && toastText != null) {
+                showToast(toastText);
             }
             if (listed && !warnedDaily && dailyRem <= warnSec && dailyRem > 0) {
                 warnedDaily = true;
-                postAlert("Tageslimit fast erreicht", "Noch " + Util.formatClock(dailyRem) + " heute.");
+                showToast("Tageslimit fast erreicht – noch "
+                        + Util.formatClock(dailyRem) + " heute.");
             }
         }
 
@@ -232,8 +270,9 @@ public class GuardService extends Service {
         } else if ("locked".equals(state)) {
             line = "Tageslimit erreicht — wieder um 0:00";
         } else {
-            line = "Heute " + Util.formatDuration(played) + " / " + dailyMin
-                    + " min · Session " + Util.formatClock(sessionRem);
+            line = "Heute " + Util.formatDuration(played) + " / "
+                    + Util.formatDuration(dailyMin * 60.0)
+                    + " · Session " + Util.formatClock(sessionRem);
         }
         if (!serverError.isEmpty()) {
             line = line + " · Server: " + serverError;
@@ -251,8 +290,9 @@ public class GuardService extends Service {
         } else if ("locked".equals(state)) {
             notifLine = "Tageslimit erreicht — wieder um 0:00";
         } else {
-            notifLine = "Heute " + Util.formatDuration(played) + " / " + dailyMin
-                    + " min · Session " + Util.formatClock(sessionRem);
+            notifLine = "Heute " + Util.formatDuration(played) + " / "
+                    + Util.formatDuration(dailyMin * 60.0)
+                    + " · Session " + Util.formatClock(sessionRem);
         }
         if (nowElapsed - lastNotifyElapsed >= 15000 || !notifLine.equals(lastNotifLine)) {
             lastNotifyElapsed = nowElapsed;
@@ -366,11 +406,6 @@ public class GuardService extends Service {
         status.setDescription("Laufender Schutzstatus");
         status.setShowBadge(false);
         nm.createNotificationChannel(status);
-
-        NotificationChannel alert = new NotificationChannel(
-                CHAN_ALERT, "ScreenTime Warnungen", NotificationManager.IMPORTANCE_HIGH);
-        alert.setDescription("Warnung vor Pause oder Tageslimit");
-        nm.createNotificationChannel(alert);
     }
 
     private Notification buildNotification(String text) {
@@ -399,25 +434,17 @@ public class GuardService extends Service {
         }
     }
 
-    private void postAlert(String title, String body) {
-        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-        if (nm == null) {
+    private void showToast(String text) {
+        Handler handler = mainHandler;
+        if (handler == null) {
             return;
         }
-        Intent open = new Intent(this, MainActivity.class);
-        PendingIntent pi = PendingIntent.getActivity(this, 1, open,
-                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        Notification n = new Notification.Builder(this, CHAN_ALERT)
-                .setSmallIcon(R.drawable.ic_stat)
-                .setContentTitle(title)
-                .setContentText(body)
-                .setAutoCancel(true)
-                .setContentIntent(pi)
-                .build();
-        try {
-            nm.notify(ALERT_ID, n);
-        } catch (Exception ignored) {
-            // Notification permission missing.
-        }
+        handler.post(() -> {
+            try {
+                Toast.makeText(getApplicationContext(), text, Toast.LENGTH_LONG).show();
+            } catch (Exception ignored) {
+                // No window/Looper available; ignore.
+            }
+        });
     }
 }

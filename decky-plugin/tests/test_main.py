@@ -11,6 +11,7 @@ import importlib.util
 import json
 import logging
 import os
+import ssl
 import sys
 import tempfile
 import types
@@ -629,6 +630,12 @@ class UpdateTests(unittest.TestCase):
         self.assertFalse(main.is_newer_version("v3.0.2", "3.0.2"))
         self.assertFalse(main.is_newer_version("v3.0.1", "3.0.2"))
         self.assertFalse(main.is_newer_version("kaputt", "3.0.2"))
+
+    def test_ssl_context_uses_bundled_ca_bundle(self):
+        main._SSL_CONTEXT = None
+        ctx = main._ssl_context()
+        self.assertIsInstance(ctx, ssl.SSLContext)
+        self.assertTrue(os.path.isfile(os.path.join(ROOT, "cacert.pem")))
 
     def test_check_update_reports_newer_release(self):
         plugin, _ = new_plugin()

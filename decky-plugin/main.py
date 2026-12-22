@@ -26,6 +26,7 @@ import os
 import re
 import shutil
 import signal
+import ssl
 import time
 import urllib.error
 import urllib.request
@@ -184,12 +185,59 @@ def is_newer_version(latest: Any, current: Any) -> bool:
     return latest_v > current_v
 
 
+_SSL_CONTEXT: Optional[ssl.SSLContext] = None
+
+
+def _ca_bundle_candidates() -> List[str]:
+    candidates: List[str] = []
+    for env_name in ("SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"):
+        value = os.environ.get(env_name, "").strip()
+        if value:
+            candidates.append(value)
+    candidates.append(os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "cacert.pem"))
+    try:
+        import certifi  # type: ignore
+        candidates.append(certifi.where())
+    except Exception:
+        pass
+    default_paths = ssl.get_default_verify_paths()
+    if default_paths.cafile:
+        candidates.append(default_paths.cafile)
+    if default_paths.capath:
+        candidates.append(default_paths.capath)
+    candidates.extend([
+        "/etc/ssl/certs/ca-certificates.crt",
+        "/etc/ssl/cert.pem",
+        "/etc/pki/tls/certs/ca-bundle.crt",
+        "/etc/ca-certificates/extracted/tls-ca-bundle.pem",
+    ])
+    return candidates
+
+
+def _ssl_context() -> ssl.SSLContext:
+    """TLS context that works inside Decky's Python (bundled CA bundle)."""
+    global _SSL_CONTEXT
+    if _SSL_CONTEXT is not None:
+        return _SSL_CONTEXT
+    for candidate in _ca_bundle_candidates():
+        try:
+            if candidate and os.path.isfile(candidate):
+                _SSL_CONTEXT = ssl.create_default_context(cafile=candidate)
+                return _SSL_CONTEXT
+        except (OSError, ssl.SSLError):
+            continue
+    _SSL_CONTEXT = ssl.create_default_context()
+    return _SSL_CONTEXT
+
+
 def http_get_bytes(url: str, timeout: float = UPDATE_HTTP_TIMEOUT_S) -> bytes:
     request = urllib.request.Request(url, headers={
         "User-Agent": "UniversalScreenTime-Decky",
         "Accept": "application/vnd.github+json, application/json",
     })
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+    with urllib.request.urlopen(request, timeout=timeout,
+                                context=_ssl_context()) as response:
         return response.read()
 
 
@@ -200,7 +248,8 @@ def download_file(url: str, destination: str,
         "Accept": "application/octet-stream",
     })
     digest = hashlib.sha256()
-    with urllib.request.urlopen(request, timeout=timeout) as response, \
+    with urllib.request.urlopen(request, timeout=timeout,
+                                context=_ssl_context()) as response, \
             open(destination, "wb") as handle:
         while True:
             chunk = response.read(65536)

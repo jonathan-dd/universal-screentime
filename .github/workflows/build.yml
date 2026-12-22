@@ -55,7 +55,7 @@ jobs:
         run: |
           mkdir -p /tmp/decky/ScreenTime
           cp decky-plugin/LICENSE decky-plugin/README.md decky-plugin/main.py \
-             decky-plugin/package.json decky-plugin/plugin.json /tmp/decky/ScreenTime/
+             decky-plugin/cacert.pem decky-plugin/package.json decky-plugin/plugin.json /tmp/decky/ScreenTime/
           cp -r decky-plugin/dist /tmp/decky/ScreenTime/
           cd /tmp/decky
           zip -qr "$GITHUB_WORKSPACE/ScreenTime-decky.zip" ScreenTime

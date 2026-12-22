@@ -26,6 +26,8 @@ Beim Öffnen des Panels fragt das Backend die neueste Release von `jonathan-dd/u
 
 Releases enthalten `ScreenTime-decky.zip` und `UniversalScreenTime.apk`; ein Tag `vX.Y.Z` auf `main` baut und veröffentlicht beides automatisch (GitHub Actions).
 
+Für HTTPS (GitHub-API/Release-Download) nutzt das Plugin das mitgelieferte CA-Bundle `cacert.pem` (Fallback: `certifi`, System-Bundles), damit der Update-Check auch in Deckys Python ohne System-CA-Store funktioniert.
+
 ## Bauen
 
 ```sh
