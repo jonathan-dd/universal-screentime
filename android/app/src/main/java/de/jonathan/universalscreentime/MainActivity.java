@@ -53,6 +53,7 @@ public class MainActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     private TextView statusView;
+    private LinearLayout permSection;
     private TextView permUsageView;
     private TextView permOverlayView;
     private TextView notifPermView;
@@ -148,8 +149,10 @@ public class MainActivity extends Activity {
 
         addSpacer(root);
 
-        root.addView(sectionTitle("Berechtigungen"));
-        permUsageView = addInfoRow(root, "");
+        permSection = new LinearLayout(this);
+        permSection.setOrientation(LinearLayout.VERTICAL);
+        permSection.addView(sectionTitle("Berechtigungen"));
+        permUsageView = addInfoRow(permSection, "");
         Button usageButton = new Button(this);
         usageButton.setText("Nutzungszugriff erlauben");
         usageButton.setOnClickListener(v -> {
@@ -158,9 +161,9 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {
             }
         });
-        root.addView(usageButton);
+        permSection.addView(usageButton);
 
-        permOverlayView = addInfoRow(root, "");
+        permOverlayView = addInfoRow(permSection, "");
         Button overlayButton = new Button(this);
         overlayButton.setText("Über anderen Apps anzeigen erlauben");
         overlayButton.setOnClickListener(v -> {
@@ -171,9 +174,9 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {
             }
         });
-        root.addView(overlayButton);
+        permSection.addView(overlayButton);
 
-        notifPermView = addInfoRow(root, "");
+        notifPermView = addInfoRow(permSection, "");
         Button notifButton = new Button(this);
         notifButton.setText("Benachrichtigungen erlauben");
         notifButton.setOnClickListener(v -> {
@@ -181,7 +184,8 @@ public class MainActivity extends Activity {
                 requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF);
             }
         });
-        root.addView(notifButton);
+        permSection.addView(notifButton);
+        root.addView(permSection);
 
         addSpacer(root);
 
@@ -321,6 +325,7 @@ public class MainActivity extends Activity {
         notifPermView.setText(notif ? "Benachrichtigungen: erlaubt"
                 : "Benachrichtigungen: nicht erlaubt (empfohlen für Warnungen)");
         notifPermView.setTextColor(notif ? COLOR_OK : COLOR_WARN);
+        permSection.setVisibility(usage && overlay && notif ? View.GONE : View.VISIBLE);
 
         String line = Prefs.getStatusLine(this);
         String text = running ? "Schutz aktiv" : "Schutz aus";
@@ -375,8 +380,9 @@ public class MainActivity extends Activity {
                     breakEdit.setText(String.valueOf(s.breakMin));
                     warnEdit.setText(String.valueOf(s.warnSec));
                     serverStatusView.setText("Verbunden · Heute "
-                            + Util.formatDuration(s.playedTodayS) + " / " + s.dailyLimitMin
-                            + " min · Session " + Util.formatClock(s.sessionRemainingS));
+                            + Util.formatDuration(s.playedTodayS) + " / "
+                            + Util.formatDuration(s.dailyLimitMin * 60.0)
+                            + " · Session " + Util.formatClock(s.sessionRemainingS));
                     refreshUi();
                 });
             } catch (Exception e) {

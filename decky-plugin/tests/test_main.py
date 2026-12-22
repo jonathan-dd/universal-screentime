@@ -487,6 +487,83 @@ class PluginTests(unittest.TestCase):
 
         self.run_async(scenario())
 
+    def test_break_only_suspends_while_game_runs(self):
+        if server is None:
+            self.skipTest("server module not available")
+        plugin, clock = new_plugin()
+        engine = server.Engine(now_fn=clock.now)
+        engine.settings.update({"session_min": 5, "break_min": 5})
+        plugin.client = FakeServerClient(engine, clock)
+        plugin.settings["token"] = "tok"
+        plugin.detector = FakeDetector(None)
+        plugin._emit_toast = lambda title, body: asyncio.sleep(0)
+        suspends = []
+
+        async def fake_suspend():
+            suspends.append(clock.wall)
+
+        plugin._suspend_once = fake_suspend
+
+        async def scenario():
+            engine.tick("pixel", "p1", 1, 300.0, clock.now())
+            for _ in range(8):
+                clock.advance(1.0)
+                await plugin._tick_once()
+                await asyncio.sleep(0)
+                await asyncio.sleep(0)
+            await asyncio.sleep(0)
+            self.assertEqual(plugin.mirror.state(clock.now()), "break")
+            self.assertEqual(suspends, [])
+            # Starting a game during the break arms and enforces the suspend.
+            plugin.detector.appid = "570060"
+            for _ in range(8):
+                clock.advance(1.0)
+                await plugin._tick_once()
+                await asyncio.sleep(0)
+                await asyncio.sleep(0)
+            await asyncio.sleep(0)
+            self.assertEqual(len(suspends), 1)
+
+        self.run_async(scenario())
+
+    def test_closing_game_during_grace_cancels_suspend(self):
+        if server is None:
+            self.skipTest("server module not available")
+        plugin, clock = new_plugin()
+        engine = server.Engine(now_fn=clock.now)
+        engine.settings.update({"session_min": 5, "break_min": 5})
+        plugin.client = FakeServerClient(engine, clock)
+        plugin.settings["token"] = "tok"
+        plugin.detector = FakeDetector("570060")
+        plugin._emit_toast = lambda title, body: asyncio.sleep(0)
+        suspends = []
+
+        async def fake_suspend():
+            suspends.append(clock.wall)
+
+        plugin._suspend_once = fake_suspend
+
+        async def scenario():
+            engine.tick("pixel", "p1", 1, 300.0, clock.now())
+            for _ in range(3):
+                clock.advance(1.0)
+                await plugin._tick_once()
+                await asyncio.sleep(0)
+                await asyncio.sleep(0)
+            self.assertIsNotNone(plugin._arm_kind)
+            # Game is closed before the grace period ends.
+            plugin.detector.appid = None
+            for _ in range(6):
+                clock.advance(1.0)
+                await plugin._tick_once()
+                await asyncio.sleep(0)
+                await asyncio.sleep(0)
+            await asyncio.sleep(0)
+            self.assertEqual(suspends, [])
+            self.assertIsNone(plugin._arm_kind)
+
+        self.run_async(scenario())
+
     def test_without_token_no_server_calls_and_clean_state(self):
         if server is None:
             self.skipTest("server module not available")

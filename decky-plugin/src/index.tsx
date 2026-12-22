@@ -48,7 +48,7 @@ function getDeckyBackend(): DeckyBackendBridge | null {
     return current.DeckyBackend ?? opener?.DeckyBackend ?? null;
 }
 
-function formatMinutes(seconds: number): string {
+function formatHoursMinutes(seconds: number): string {
     const total = Math.max(0, Math.round(seconds / 60));
     const hours = Math.floor(total / 60);
     const minutes = total % 60;
@@ -63,6 +63,50 @@ function formatClock(seconds: number): string {
     const pad = (n: number) => String(n).padStart(2, "0");
     return hours > 0 ? `${hours}:${pad(minutes)}:${pad(rest)}` : `${minutes}:${pad(rest)}`;
 }
+
+const barRowStyle: React.CSSProperties = {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "baseline",
+    fontSize: "0.95em",
+};
+
+const barLabelStyle: React.CSSProperties = {
+    opacity: 0.85,
+};
+
+const barValueStyle: React.CSSProperties = {
+    fontWeight: 600,
+    fontVariantNumeric: "tabular-nums",
+};
+
+const barTrackStyle: React.CSSProperties = {
+    height: "6px",
+    borderRadius: "3px",
+    backgroundColor: "rgba(255, 255, 255, 0.14)",
+    overflow: "hidden",
+    marginTop: "5px",
+};
+
+const TimeBar = ({ label, value, fraction, color }: {
+    label: string;
+    value: string;
+    fraction: number;
+    color: string;
+}) => {
+    const pct = Math.max(0, Math.min(1, fraction)) * 100;
+    return (
+        <div style={{ width: "100%" }}>
+            <div style={barRowStyle}>
+                <span style={barLabelStyle}>{label}</span>
+                <span style={barValueStyle}>{value}</span>
+            </div>
+            <div style={barTrackStyle}>
+                <div style={{ width: `${pct}%`, height: "100%", backgroundColor: color, borderRadius: "3px" }} />
+            </div>
+        </div>
+    );
+};
 
 function statusLine(state: PluginState): string {
     if (state.state === "locked") {
@@ -278,6 +322,17 @@ const ScreenTimePanel = () => {
 
     const locked = state.pin_set && !state.unlocked;
     const pausedSession = state.session_s > 0 && state.state === "idle";
+    const sessionLimitS = Math.max(1, state.session_min * 60);
+    const sessionRemainingS = Math.max(0, state.session_remaining_s);
+    const sessionFraction = sessionRemainingS / sessionLimitS;
+    const sessionColor = sessionRemainingS <= state.warn_sec
+        ? "#e05252"
+        : sessionRemainingS <= sessionLimitS * 0.25
+            ? "#f2a33c"
+            : "#4ea1ff";
+    const breakLimitS = Math.max(1, state.break_min * 60);
+    const breakFraction = Math.max(0, state.break_remaining_s) / breakLimitS;
+    const dailyRemainingS = Math.max(0, state.daily_limit_s - state.played_today_s);
 
     return (
         <div style={panelStyle}>
@@ -285,14 +340,38 @@ const ScreenTimePanel = () => {
                 <PanelSectionRow>
                     <div style={statusStyle}>{statusLine(state)}</div>
                 </PanelSectionRow>
+                {state.enabled && state.state === "break" ? (
+                    <PanelSectionRow>
+                        <TimeBar
+                            label="Pause"
+                            value={`noch ${formatClock(state.break_remaining_s)}`}
+                            fraction={breakFraction}
+                            color="#f2a33c"
+                        />
+                    </PanelSectionRow>
+                ) : null}
+                {state.enabled && state.state !== "break" && state.state !== "locked" ? (
+                    <PanelSectionRow>
+                        <TimeBar
+                            label={pausedSession ? "Session pausiert" : "Session"}
+                            value={`noch ${formatClock(sessionRemainingS)}`}
+                            fraction={sessionFraction}
+                            color={sessionColor}
+                        />
+                    </PanelSectionRow>
+                ) : null}
                 <PanelSectionRow>
                     <div style={subStyle}>
-                        Heute: {formatMinutes(state.played_today_s)} / {state.daily_limit_min} min
-                        {pausedSession
-                            ? ` · Session pausiert, noch ${formatClock(state.session_remaining_s)}`
-                            : ""}
+                        Heute: {formatHoursMinutes(state.played_today_s)} von {formatHoursMinutes(state.daily_limit_s)}
                     </div>
                 </PanelSectionRow>
+                {state.enabled && state.state !== "locked" ? (
+                    <PanelSectionRow>
+                        <div style={subStyle}>
+                            Noch {formatHoursMinutes(dailyRemainingS)} heute
+                        </div>
+                    </PanelSectionRow>
+                ) : null}
                 {state.state === "locked" ? (
                     <PanelSectionRow>
                         <div style={subStyle}>
@@ -300,17 +379,10 @@ const ScreenTimePanel = () => {
                         </div>
                     </PanelSectionRow>
                 ) : null}
-                {locked ? (
-                    <PanelSectionRow>
-                        <div style={messageStyle}>
-                            PIN-Schutz aktiv – Einstellungen und Server sind ausgeblendet.
-                        </div>
-                    </PanelSectionRow>
-                ) : null}
                 <PanelSectionRow>
                     <div style={state.server_connected ? okStyle : messageStyle}>
                         {state.server_connected
-                            ? `Server verbunden (${state.server_url})`
+                            ? "Server verbunden"
                             : !state.token_set
                                 ? "Server nicht eingerichtet – Token fehlt."
                                 : `Server nicht erreichbar${state.server_error ? `: ${state.server_error}` : ""}`}

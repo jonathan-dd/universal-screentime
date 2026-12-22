@@ -677,7 +677,6 @@ class Plugin:
         self._last_snapshot: Optional[Dict[str, Any]] = None
         self._last_snapshot_local_ms: int = 0
         self._last_state_name: str = "normal"
-        self._break_was_gaming: bool = False
         self._session_warned: bool = False
         self._daily_warned: bool = False
         self._plugin_version: str = self._read_plugin_version()
@@ -903,7 +902,6 @@ class Plugin:
             self._arm_at = 0.0
             self._last_suspend_error = ""
             self._last_state_name = "normal"
-            self._break_was_gaming = False
             self._maybe_persist(now_wall, force=False)
             return
 
@@ -939,21 +937,18 @@ class Plugin:
                 mins = max(1, int(math.ceil(daily_rem / 60.0)))
                 await self._emit_toast("ScreenTime", f"Tageslimit fast erreicht — noch {mins} Min.")
 
-        # Enforcement.
+        # Enforcement. A shared break only suspends the Deck while a game is
+        # actually running; closing the game before/at the break leaves the
+        # Steam UI usable.
         if state == "break":
             if appid is not None:
-                self._break_was_gaming = True
-            if appid is not None or self._break_was_gaming:
                 await self._enforce("break", self.mirror.break_remaining(now_wall), now_wall)
             else:
                 self._arm_kind = None
                 self._arm_at = 0.0
         elif state == "locked":
-            self._break_was_gaming = False
             await self._enforce("locked", self.mirror.locked_remaining(now_wall), now_wall)
         else:
-            if self._last_state_name != "normal":
-                self._break_was_gaming = False
             self._arm_kind = None
             self._arm_at = 0.0
             self._last_suspend_error = ""

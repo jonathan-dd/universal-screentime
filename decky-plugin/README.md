@@ -10,7 +10,7 @@ Decky-Client für den Universal-ScreenTime-Server: zählt Spielzeit nur während
 ## Verhalten
 
 - **Spielerkennung**: systemd-Scope `app-steam-app<AppID>-<pid>.scope` in `/proc/<pid>/cgroup`, Fallback Steam-`reaper`-Prozess mit `AppId=<n>`. Nur Steam-Spiele zählen; Steam-UI, Desktop und Store nicht. Die Erkennung ist unabhängig von der Steam-UI.
-- **Pause**: Wenn der Server `break` meldet und ein Spiel läuft (oder beim Pausenbeginn lief), erscheint ein Toast und die Deck wird nach 4 s suspendiert. Wird sie während der Pause eingeschaltet, wiederholt sich das, bis die Pause (Wanduhrzeit) abgelaufen ist. Lässt man die Deck aus, bleibt sie aus.
+- **Pause**: Wenn der Server `break` meldet und gerade ein Spiel läuft, erscheint ein Toast und die Deck wird nach 4 s suspendiert. Wird während der Pause ein Spiel gestartet, greift das genauso. Ohne laufendes Spiel (Steam-Menü, Desktop) wird nicht suspendiert — schließt man das Spiel also rechtzeitig oder bleibt im Steam-Menü, kann man die Deck normal bedienen. Wird sie während der Pause mit laufendem Spiel eingeschaltet, wiederholt sich das, bis die Pause (Wanduhrzeit) abgelaufen ist.
 - **Tageslimit erreicht**: gesperrt bis Mitternacht; Suspend bei jedem Aufwecken.
 - **Offline**: Ein lokaler Spiegel des Serverzustands führt Pausen/Limits weiter; aufgelaufene Spielzeit wird nachgemeldet, sobald der Server wieder erreichbar ist.
 - **PIN** (4–6 Ziffern, optional): schützt Einstellungen, Server-Konfiguration und den Aktiv-Schalter. Nach dem Entsperren bleibt das Panel 10 Minuten offen; 5 Fehlversuche sperren die Eingabe 60 Sekunden. PIN vergessen: `pin.json` im Plugin-Settings-Ordner löschen.
