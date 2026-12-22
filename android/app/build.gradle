@@ -12,8 +12,8 @@ android {
         applicationId 'de.jonathan.universalscreentime'
         minSdk 31
         targetSdk 35
-        versionCode 3140
-        versionName '3.1.4'
+        versionCode 3150
+        versionName '3.1.5'
     }
 
     signingConfigs {

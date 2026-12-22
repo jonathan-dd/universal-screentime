@@ -232,24 +232,23 @@ public class GuardService extends Service {
             if (!toastHalfDone && sessionRem <= halfMark && sessionRem > 0) {
                 toastHalfDone = true;
                 crossed = true;
-                toastText = "Hälfte der Session vorbei – noch "
-                        + Util.formatClock(sessionRem) + " bis zur Pause.";
+                toastText = minutesLabel(sessionRem);
             }
             if (!toastQuarterDone && sessionRem <= quarterMark && sessionRem > 0) {
                 toastQuarterDone = true;
                 crossed = true;
-                toastText = "Letztes Viertel – noch "
-                        + Util.formatClock(sessionRem) + " bis zur Pause.";
+                toastText = minutesLabel(sessionRem);
             }
             if (!toastMinuteDone && sessionRem <= warnSec && sessionRem > 0) {
                 toastMinuteDone = true;
                 crossed = true;
-                toastText = "Pause in Kürze – noch " + Util.formatClock(sessionRem);
+                toastText = warnSec >= 60 ? minutesLabel(sessionRem)
+                        : Math.max(1, Math.round(sessionRem)) + " Sekunden";
             }
             if (!toastTenDone && sessionRem <= 10 && sessionRem > 0) {
                 toastTenDone = true;
                 crossed = true;
-                toastText = "Pause in 10 Sekunden.";
+                toastText = "10 Sekunden";
             }
             if (listed && crossed && toastText != null) {
                 showToast(toastText);
@@ -432,6 +431,11 @@ public class GuardService extends Service {
         } catch (Exception ignored) {
             // Notification permission missing; the foreground service still runs.
         }
+    }
+
+    private static String minutesLabel(double seconds) {
+        long minutes = Math.max(1, Math.round(seconds / 60.0));
+        return minutes == 1 ? "1 Minute" : minutes + " Minuten";
     }
 
     private void showToast(String text) {
