@@ -23,6 +23,7 @@ export interface PluginState {
     token_set: boolean;
     server_connected: boolean;
     server_error: string;
+    version: string;
 }
 
 export interface SettingPatch {

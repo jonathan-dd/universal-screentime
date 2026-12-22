@@ -160,7 +160,9 @@ const ScreenTimePanel = () => {
     const [okMessage, setOkMessage] = useState("");
     const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
     const [updateBusy, setUpdateBusy] = useState(false);
+    const [updateChecking, setUpdateChecking] = useState(false);
     const [updateMessage, setUpdateMessage] = useState("");
+    const [updateStatus, setUpdateStatus] = useState("");
     const [updateError, setUpdateError] = useState("");
 
     const refresh = useCallback(async () => {
@@ -190,25 +192,39 @@ const ScreenTimePanel = () => {
         };
     }, [visible, refresh]);
 
+    const runUpdateCheck = useCallback(async (manual: boolean) => {
+        setUpdateChecking(true);
+        if (manual) {
+            setUpdateError("");
+            setUpdateStatus("");
+        }
+        try {
+            const info = await checkUpdate(manual);
+            setUpdateInfo(info);
+            if (info.error) {
+                setUpdateError(info.error);
+                setUpdateStatus("");
+            } else if (info.available) {
+                setUpdateError("");
+                setUpdateStatus(`Neue Version v${info.latest} verfügbar.`);
+            } else {
+                setUpdateError("");
+                setUpdateStatus(manual ? `Alles aktuell (v${info.current}).` : "");
+            }
+        } catch (error) {
+            setUpdateError(String(error));
+            setUpdateStatus("");
+        } finally {
+            setUpdateChecking(false);
+        }
+    }, []);
+
     useEffect(() => {
         if (!visible) {
             return;
         }
-        let cancelled = false;
-        void (async () => {
-            try {
-                const info = await checkUpdate(false);
-                if (!cancelled) {
-                    setUpdateInfo(info);
-                }
-            } catch {
-                // Update check is best-effort; keep the panel usable offline.
-            }
-        })();
-        return () => {
-            cancelled = true;
-        };
-    }, [visible]);
+        void runUpdateCheck(false);
+    }, [visible, runUpdateCheck]);
 
     const installUpdate = useCallback(async () => {
         if (!updateInfo || updateBusy) {
@@ -216,6 +232,7 @@ const ScreenTimePanel = () => {
         }
         setUpdateBusy(true);
         setUpdateError("");
+        setUpdateStatus("");
         setUpdateMessage("Lade Update …");
         try {
             const downloaded = await downloadUpdate(updateInfo.latest);
@@ -395,30 +412,42 @@ const ScreenTimePanel = () => {
                 ) : null}
             </PanelSection>
 
-            {!locked && updateInfo && updateInfo.available ? (
-                <PanelSection title="Update">
-                    <PanelSectionRow>
-                        <div style={subStyle}>
-                            Version v{updateInfo.latest} verfügbar (installiert: v{updateInfo.current}).
-                        </div>
-                    </PanelSectionRow>
+            <PanelSection title="Update">
+                <PanelSectionRow>
+                    <div style={subStyle}>Installiert: v{state.version}</div>
+                </PanelSectionRow>
+                {updateInfo && updateInfo.available ? (
                     <PanelSectionRow>
                         <ButtonItem layout="below" disabled={updateBusy} onClick={() => void installUpdate()}>
-                            {updateBusy ? "Update läuft …" : "Update installieren"}
+                            {updateBusy ? "Update läuft …" : `Update auf v${updateInfo.latest} installieren`}
                         </ButtonItem>
                     </PanelSectionRow>
-                    {updateMessage ? (
-                        <PanelSectionRow>
-                            <div style={okStyle}>{updateMessage}</div>
-                        </PanelSectionRow>
-                    ) : null}
-                    {updateError ? (
-                        <PanelSectionRow>
-                            <div style={messageStyle}>{updateError}</div>
-                        </PanelSectionRow>
-                    ) : null}
-                </PanelSection>
-            ) : null}
+                ) : null}
+                <PanelSectionRow>
+                    <ButtonItem
+                        layout="below"
+                        disabled={updateBusy || updateChecking}
+                        onClick={() => void runUpdateCheck(true)}
+                    >
+                        {updateChecking ? "Prüfe auf Updates …" : "Auf Updates prüfen"}
+                    </ButtonItem>
+                </PanelSectionRow>
+                {updateStatus ? (
+                    <PanelSectionRow>
+                        <div style={okStyle}>{updateStatus}</div>
+                    </PanelSectionRow>
+                ) : null}
+                {updateMessage ? (
+                    <PanelSectionRow>
+                        <div style={okStyle}>{updateMessage}</div>
+                    </PanelSectionRow>
+                ) : null}
+                {updateError ? (
+                    <PanelSectionRow>
+                        <div style={messageStyle}>{updateError}</div>
+                    </PanelSectionRow>
+                ) : null}
+            </PanelSection>
 
             {!locked ? (
             <PanelSection title="Einstellungen (geteilt)">

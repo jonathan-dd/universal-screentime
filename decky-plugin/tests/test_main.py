@@ -684,13 +684,16 @@ class UpdateTests(unittest.TestCase):
         self.assertIn("passt nicht", result["error"])
         self.assertFalse(os.path.exists(result["path"] if "path" in result else ""))
 
-    def test_download_update_requires_pin_unlock(self):
+    def test_download_update_works_while_pin_locked(self):
         plugin, _ = new_plugin()
+        main.http_get_bytes = lambda url, timeout=8.0: self.release_json("v9.9.9")
+        main.download_file = lambda url, destination, timeout=60.0: make_plugin_zip(
+            destination, "9.9.9")
         asyncio.run(plugin.setup_pin("1234"))
         asyncio.run(plugin.lock())
         result = asyncio.run(plugin.download_update("9.9.9"))
-        self.assertFalse(result["ok"])
-        self.assertIn("PIN", result["error"])
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["version"], "9.9.9")
 
     def test_download_update_rejects_foreign_url(self):
         plugin, _ = new_plugin()

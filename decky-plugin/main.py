@@ -1025,9 +1025,16 @@ class Plugin:
             release = json.loads(raw.decode("utf-8"))
         except urllib.error.HTTPError as exc:
             result["error"] = "GitHub antwortet mit HTTP %s" % exc.code
+            decky.logger.warning("ScreenTime: update check failed: HTTP %s", exc.code)
             return result
-        except (urllib.error.URLError, OSError, ValueError):
-            result["error"] = "GitHub nicht erreichbar"
+        except urllib.error.URLError as exc:
+            reason = str(getattr(exc, "reason", exc))[:120]
+            result["error"] = "GitHub nicht erreichbar (%s)" % reason
+            decky.logger.warning("ScreenTime: update check failed: %s", exc)
+            return result
+        except (OSError, ValueError) as exc:
+            result["error"] = "GitHub nicht erreichbar (%s)" % str(exc)[:120]
+            decky.logger.warning("ScreenTime: update check failed: %s", exc)
             return result
         if not isinstance(release, dict):
             result["error"] = "Ungültige GitHub-Antwort"
@@ -1067,8 +1074,8 @@ class Plugin:
         return dict(result)
 
     async def download_update(self, version: Any = "") -> Dict[str, Any]:
-        if self.pin is not None and not self.pin.can_change():
-            return {"ok": False, "error": "PIN erforderlich"}
+        # Updates come only from the hardcoded GitHub release and do not
+        # change limits, so they are allowed while the PIN lock is active.
         info = await self.check_update(False)
         wanted = str(version or "")
         if info.get("error") or not info.get("available") or (
@@ -1162,6 +1169,7 @@ class Plugin:
             "token_set": token_set,
             "server_connected": connected,
             "server_error": self._server_error if token_set else "",
+            "version": self._plugin_version,
         }
 
     async def set_settings(self, patch: Any) -> bool:

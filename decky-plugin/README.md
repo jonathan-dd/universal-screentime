@@ -22,7 +22,7 @@ Decky-Client für den Universal-ScreenTime-Server: zählt Spielzeit nur während
 
 ## Auto-Update
 
-Beim Öffnen des Panels fragt das Backend die neueste Release von `jonathan-dd/universal-screentime` ab (60 s gecacht). Ist die Version neuer als `plugin.json`, erscheint der Abschnitt **Update**; „Update installieren" lädt die Release-ZIP, prüft `plugin.json`/Version/SHA-256 und übergibt sie per `utilities/install_plugin` an den Decky-Loader. Der Loader zeigt seinen Bestätigungsdialog, installiert und lädt das Plugin neu. Bei aktivem PIN-Schutz ist der Update-Abschnitt ausgeblendet.
+Beim Öffnen des Panels fragt das Backend die neueste Release von `jonathan-dd/universal-screentime` ab (60 s gecacht). Ist die Version neuer als `plugin.json`, erscheint der Abschnitt **Update**; „Update auf vX.Y.Z installieren" lädt die Release-ZIP, prüft `plugin.json`/Version/SHA-256 und übergibt sie per `utilities/install_plugin` an den Decky-Loader. Der Loader zeigt seinen Bestätigungsdialog, installiert und lädt das Plugin neu. Der Abschnitt zeigt die installierte Version und hat einen Button **Auf Updates prüfen** (erzwingt einen frischen Check und zeigt Ergebnis oder Fehlermeldung); Updates laufen auch bei aktivem PIN-Schutz.
 
 Releases enthalten `ScreenTime-decky.zip` und `UniversalScreenTime.apk`; ein Tag `vX.Y.Z` auf `main` baut und veröffentlicht beides automatisch (GitHub Actions).
 
