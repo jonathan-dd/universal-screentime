@@ -86,10 +86,29 @@ jobs:
       - name: Unit tests
         working-directory: android
         run: ./gradlew testDebugUnitTest
+      - name: Decode release keystore
+        id: keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::warning::ANDROID_KEYSTORE_BASE64 secret is not set; skipping signed release APK."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+          echo "skip=false" >> "$GITHUB_OUTPUT"
       - name: Build release APK
+        if: steps.keystore.outputs.skip != 'true'
         working-directory: android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: ./gradlew assembleRelease
       - uses: actions/upload-artifact@v4
+        if: steps.keystore.outputs.skip != 'true'
         with:
           name: UniversalScreenTime-apk
           path: android/app/build/outputs/apk/release/app-release.apk
@@ -109,10 +128,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          cp artifacts/UniversalScreenTime-apk/app-release.apk UniversalScreenTime.apk
           cp artifacts/ScreenTime-decky/ScreenTime-decky.zip ScreenTime-decky.zip
+          ASSETS="ScreenTime-decky.zip"
+          if [ -f artifacts/UniversalScreenTime-apk/app-release.apk ]; then
+            cp artifacts/UniversalScreenTime-apk/app-release.apk UniversalScreenTime.apk
+            ASSETS="$ASSETS UniversalScreenTime.apk"
+          else
+            echo "::warning::No signed APK artifact; publish release without APK."
+          fi
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
               --title "Universal ScreenTime $TAG" --generate-notes
-          gh release upload "$TAG" UniversalScreenTime.apk ScreenTime-decky.zip \
+          gh release upload "$TAG" $ASSETS \
             --repo "$GITHUB_REPOSITORY" --clobber

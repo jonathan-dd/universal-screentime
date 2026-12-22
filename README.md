@@ -49,7 +49,9 @@ Die Clients melden nur aktive Sekunden (Deck: Spiel läuft; Handy: eine markiert
 
 ## Android-App
 
-Bauen: `cd android && ./gradlew assembleRelease` (JDK 17, Android SDK 35; auf dem LXC liegen JDK/SDK unter `~/tools/`). Ergebnis: `android/app/build/outputs/apk/release/app-release.apk` (mit Debug-Key signiert, zum Sideloaden).
+Bauen: `cd android && ./gradlew assembleRelease` (JDK 17, Android SDK 35; auf dem LXC liegen JDK/SDK unter `~/tools/`). Ergebnis: `android/app/build/outputs/apk/release/app-release.apk`.
+
+**Signierung**: Release-Builds werden mit einem festen Release-Keystore signiert (nicht mehr mit einem bei jedem CI-Lauf neu erzeugten Debug-Key), damit Android Updates über bestehende Installationen zulässt. Gradle nutzt `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`; ohne diese Variablen fällt ein lokaler Build auf den Debug-Key zurück. In GitHub Actions kommen die Werte aus den Repo-Secrets `ANDROID_KEYSTORE_BASE64` (Base64 der Keystore-Datei), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`; fehlt das Keystore-Secret, wird bewusst kein APK-Asset veröffentlicht (statt eines mit falschem Schlüssel). Der Keystore liegt außerhalb des Repos unter `~/projects/universal-screentime/android-release.keystore` auf dem LXC (Passwörter in `android-release-keystore.txt`, chmod 600) — **unbedingt sichern**, ohne ihn sind künftige Updates auf einer Installation nicht mehr möglich.
 
 Einrichtung auf dem Pixel (GrapheneOS):
 
